@@ -1,0 +1,15 @@
+<!doctype html><html lang="ru"><head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>BirPay — Success</title><link rel="stylesheet" href="/style.css"/></head>
+<body><header class="header"><div class="brand"><img src="/assets/birpay_wordmark.png" alt="bir pay"/></div><nav><a href="/admin.html">Admin</a></nav></header>
+<main class="container"><div class="card center" style="text-align:center">
+  <div class="big">Оплата прошла успешно ✅</div>
+  <div style="margin-top:8px" class="small" id="info"></div>
+  <div style="margin-top:16px"><a class="btn" id="back">Новая оплата</a></div>
+</div></main>
+<script>
+const q=new URLSearchParams(location.search);
+const op=q.get('op'); const merchant=q.get('merchant')||'merch_demo'; const counter=q.get('counter')||'counter_1';
+document.getElementById('info').textContent=`Номер операции: ${op}. Merchant: ${merchant}, касса: ${counter}.`;
+document.getElementById('back').href=`/t/${merchant}/${counter}`;
+</script></body></html>

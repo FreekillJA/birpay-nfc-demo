@@ -1,0 +1,21 @@
+<!doctype html><html lang="ru"><head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>BirPay — NFC Tap</title><link rel="stylesheet" href="/style.css"/></head>
+<body><header class="header"><div class="brand"><img src="/assets/birpay_wordmark.png" alt="bir pay"/></div><nav><a href="/admin.html">Admin</a></nav></header>
+<main class="container"><div class="card">
+<h2>Имитация NFC</h2>
+<div class="grid2">
+  <div><div class="label">Merchant</div><input class="input" id="m" value="merch_demo"/></div>
+  <div><div class="label">Касса</div><input class="input" id="c" value="counter_1"/></div>
+</div>
+<div style="margin-top:12px;display:flex;gap:8px">
+  <button class="btn" id="tap">Тап по тегу</button>
+  <a class="btn" id="link" href="#">Статичная ссылка</a>
+</div>
+</div></main>
+<script>
+const m=document.getElementById('m'), c=document.getElementById('c'), link=document.getElementById('link');
+function refresh(){ link.href = `/t/${encodeURIComponent(m.value)}/${encodeURIComponent(c.value)}`; }
+m.addEventListener('input',refresh); c.addEventListener('input',refresh); refresh();
+document.getElementById('tap').onclick=()=>location.href=link.href;
+</script></body></html>

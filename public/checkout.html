@@ -1,0 +1,121 @@
+<!doctype html><html lang="ru"><head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>BirPay — Checkout</title><link rel="stylesheet" href="/style.css"/></head>
+<body><header class="header"><div class="brand"><img src="/assets/birpay_wordmark.png" alt="bir pay"/></div><nav><a href="/admin.html">Admin</a></nav></header>
+<main class="container">
+  <div class="gridMain">
+    <section class="left"><div class="card">
+      <div id="banner"></div>
+      <h2 style="margin:0 0 12px">Choose payment method:</h2>
+      <div id="methods"></div>
+    </div></section>
+    <section class="right"><div class="card summary">
+      <div class="muted">To pay</div>
+      <div class="amount" id="sum">0.00 ₼</div>
+      <div class="timer" id="ttl" style="display:none">Оплата активна: 10:00</div>
+      <div id="amountBox" style="margin-top:8px; display:none">
+        <div class="label">Введите сумму (если кассир не создал оплату)</div>
+        <input id="amountInput" class="input" type="number" step="0.01" value="0.00"/>
+      </div>
+      <div style="margin-top:12px"><button id="cont" class="btn" disabled>Continue</button></div>
+      <p class="small">By clicking the button, you agree to the Terms.</p>
+    </div></section>
+  </div>
+</main>
+<script>
+const parts=location.pathname.split('/');
+const merchant=parts[1]==='t'?decodeURIComponent(parts[2]):(new URLSearchParams(location.search).get('merchant')||'merch_demo');
+const counter =parts[1]==='t'?decodeURIComponent(parts[3]):(new URLSearchParams(location.search).get('counter')||'counter_1');
+
+const methodsCatalog=[
+  {key:'birbank_card', title:'Birbank Cashback Taksit *3709', sub:'Pay by installments', icon:'/assets/birbank_taksit.png'},
+  {key:'birbank_miles', title:'Birbank Miles *5182', sub:'', icon:'/assets/birbank_miles.png'},
+  {key:'abb_card', title:'ABB card *6712', sub:'', icon:'/assets/abb.png'},
+  {key:'m10', title:'m10 App', sub:'', icon:'/assets/m10.png'},
+  {key:'birbonus', title:'Bir Bonuses', sub:'', icon:'/assets/birbonus.png'},
+  {key:'bnpl', title:'Buy now, pay later (into 4 parts)', sub:'', icon:'/assets/birpay_mark.png'},
+  {key:'card', title:'New card', sub:'', icon:'/assets/birpay_mark.png', isCard:true}
+];
+
+const methodsDiv=document.getElementById('methods'); let selectedMethod=null;
+function renderMethods(){
+  methodsDiv.innerHTML='';
+  methodsCatalog.forEach(m=>{
+    const el=document.createElement('div'); el.className='method'; el.dataset.key=m.key;
+    el.innerHTML=`<div class="icon"><img src="${m.icon}" alt=""/></div>
+      <div style="flex:1"><div class="title">${m.title}</div>${m.sub?`<div class="sub">${m.sub}</div>`:""}</div>
+      <input type="radio" name="pm"/>`;
+    el.addEventListener('click',()=>selectMethod(m.key));
+    methodsDiv.appendChild(el);
+    if (m.isCard){ const form=document.createElement('div'); form.className='cardform'; form.style.display='none'; form.id='cardform';
+      form.innerHTML=`<div class='label'>Pay with card</div>
+        <input id='ccNum' class='input' placeholder='16-digits number' maxlength='19'/>
+        <div class='formrow' style='margin-top:8px'>
+          <div><div class='label'>Expiry date</div><input id='ccExp' class='input' placeholder='MM/YY' maxlength='5'/></div>
+          <div><div class='label'>Security code</div><input id='ccCvv' class='input' placeholder='CVV' maxlength='4'/></div>
+        </div>`;
+      methodsDiv.appendChild(form); }
+  });
+}
+function selectMethod(key){
+  selectedMethod=key;
+  Array.from(methodsDiv.querySelectorAll('input[type=radio]')).forEach(i=>i.checked=false);
+  const box=[...methodsDiv.children].find(el=>el.classList&&el.classList.contains('method')&&el.dataset.key===key);
+  if (box) box.querySelector('input').checked=true;
+  const form=document.getElementById('cardform'); if (form) form.style.display=(key==='card')?'block':'none';
+  updateButton();
+}
+
+const sumEl=document.getElementById('sum'), ttlEl=document.getElementById('ttl'), banner=document.getElementById('banner');
+const amountBox=document.getElementById('amountBox'), amountInput=document.getElementById('amountInput'), cont=document.getElementById('cont');
+let active=null, timerId=null;
+function fmt(n){return (n||0).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})}
+function setBanner(type,text){banner.innerHTML=text?`<div class="banner ${type}">${text}</div>`:""}
+function updateButton(){
+  const hasAmount=active?true:(parseFloat(amountInput.value||'0')>0);
+  const cardOk=selectedMethod!=='card'?true:validateCard();
+  cont.disabled=!selectedMethod||!hasAmount||!cardOk;
+}
+function validateCard(){
+  const n=(document.getElementById('ccNum')||{value:''}).value.replace(/\s+/g,'');
+  const e=(document.getElementById('ccExp')||{value:''}).value;
+  const c=(document.getElementById('ccCvv')||{value:''}).value;
+  if (selectedMethod!=='card') return true;
+  if (!n || n.length<16) return false;
+  if (!/^(0[1-9]|1[0-2])\/[0-9]{2}$/.test(e||'')) return false;
+  if (!/^\d{3,4}$/.test(c||'')) return false;
+  return true;
+}
+document.addEventListener('input',(ev)=>{
+  if (ev.target.id==='ccNum') ev.target.value=ev.target.value.replace(/[^\d]/g,'').slice(0,16).replace(/(\d{4})(?=\d)/g,'$1 ');
+  if (ev.target.id==='ccExp') { let v=ev.target.value.replace(/[^\d]/g,'').slice(0,4); if (v.length>2) v=v.slice(0,2)+'/'+v.slice(2); ev.target.value=v; }
+  if (ev.target.id==='ccCvv') ev.target.value=ev.target.value.replace(/[^\d]/g,'').slice(0,4);
+  if (ev.target.id==='amountInput') sumEl.textContent=fmt(parseFloat(amountInput.value||'0'))+' ₼';
+  updateButton();
+});
+
+async function resolveActive(){
+  const r=await fetch(`/api/pending/active?merchantId=${encodeURIComponent(merchant)}&counterId=${encodeURIComponent(counter)}`);
+  const d=await r.json();
+  if (d.ok){ active=d.payment; sumEl.textContent=fmt(active.amount)+' ₼'; amountBox.style.display='none'; ttlEl.style.display='block'; startTimer(d.payment.ttlRemaining||600000); setBanner('',''); }
+  else { active=null; sumEl.textContent=fmt(parseFloat(amountInput.value||'0'))+' ₼'; amountBox.style.display='block'; ttlEl.style.display='none'; setBanner('',''); }
+  updateButton();
+}
+function startTimer(ms){
+  if (timerId) clearInterval(timerId); let remain=Math.floor(ms/1000);
+  function render(){ const m=String(Math.floor(remain/60)).padStart(2,'0'); const s=String(remain%60).padStart(2,'0'); ttlEl.textContent=`Оплата активна: ${m}:${s}`; remain--; if (remain<0){ clearInterval(timerId); setBanner('warn','Время оплаты истекло. Попросите кассира создать новую.'); ttlEl.style.display='none'; active=null; amountBox.style.display='block'; } }
+  render(); timerId=setInterval(render,1000);
+}
+async function onContinue(){
+  let opId=active?active.operationId:null;
+  if (!opId){ const amount=parseFloat(amountInput.value||'0'); const res=await fetch('/api/pending/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({merchantId:merchant,counterId:counter,amount})}); const dd=await res.json(); if(!dd.ok){setBanner('warn','Не удалось создать сессию');return}; opId=dd.operationId; active=dd.payment; }
+  await fetch('/api/pay/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operationId:opId})});
+  setBanner('info','Идёт обработка платежа… Сумма и метод зафиксированы.'); cont.disabled=true;
+  setTimeout(async()=>{ await fetch('/webhook',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operationId:opId,status:'PAID',method:selectedMethod})}); location.href=`/success.html?op=${encodeURIComponent(opId)}&merchant=${encodeURIComponent(merchant)}&counter=${encodeURIComponent(counter)}`; },1200);
+}
+document.getElementById('cont').onclick=onContinue;
+
+renderMethods(); resolveActive(); setInterval(resolveActive,7000);
+const es=new EventSource('/events'); es.addEventListener('payment_created',e=>{const d=JSON.parse(e.data).payload;if(d.counterId===counter)resolveActive()});
+es.addEventListener('payment_updated',e=>{const d=JSON.parse(e.data).payload;if(d.counterId===counter)resolveActive()});
+</script></body></html>

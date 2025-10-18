@@ -1,0 +1,161 @@
+<!doctype html><html lang='ru'><head>
+<meta charset='utf-8'/><meta name='viewport' content='width=device-width,initial-scale=1'/>
+<title>BirPay — Admin</title><link rel='stylesheet' href='/style.css'/></head>
+<body>
+<header class="header"><div class="brand"><img src="/assets/birpay_wordmark.png" alt="bir pay"/></div><nav><a href="/t/merch_demo/counter_1" target="_blank">Чек-аут</a></nav></header>
+<main class="container">
+<div class='card'>
+  <div class='tabs' id='tabs'>
+    <div class='tab active' data-pane='overview'>Обзор</div>
+    <div class='tab' data-pane='payments'>Платежи</div>
+    <div class='tab' data-pane='create'>Создать оплату</div>
+    <div class='tab' data-pane='reports'>Отчётность</div>
+    <div class='tab' data-pane='insights'>ИИ-Инсайты</div>
+    <div class='tab' data-pane='settings'>Настройки</div>
+  </div>
+  <div class='tabpanes'>
+    <section class='pane active' id='p-overview'>
+      <div class='kpi'>
+        <div class='box'><div class='title'>PAID сегодня</div><div class='value' id='kPaid'>0</div></div>
+        <div class='box'><div class='title'>Комиссии</div><div class='value' id='kFee'>0</div></div>
+        <div class='box'><div class='title'>PENDING</div><div class='value' id='kPend'>0</div></div>
+        <div class='box'><div class='title'>REFUNDED</div><div class='value' id='kRef'>0</div></div>
+      </div>
+    </section>
+    <section class='pane' id='p-payments'>
+      <div class='table'>
+        <div class='thead'><div>Время</div><div>Operation</div><div>Касса</div><div>Сумма</div><div>Метод</div><div>Статус</div><div>Действия</div></div>
+        <div id='tbody'></div>
+      </div>
+    </section>
+    <section class='pane' id='p-create'>
+      <div class='grid2'>
+        <div><div class='label'>Merchant</div><input id='cmM' class='input' value='merch_demo'/></div>
+        <div><div class='label'>Касса</div><input id='cmC' class='input' value='counter_1'/></div>
+      </div>
+      <div class='grid2' style='margin-top:8px'>
+        <div><div class='label'>Сумма (AZN)</div><input id='cmA' class='input' type='number' step='0.01' value='3980.97'/></div>
+        <div><div class='label'>Метод по умолчанию</div>
+          <select id='cmMethod' class='input'>
+            <option value='default' selected>Default (клиент выберет)</option>
+            <option value='birbank_card'>Birbank Taksit</option>
+            <option value='birbank_miles'>Birbank Miles</option>
+            <option value='abb_card'>ABB card</option>
+            <option value='m10'>m10</option>
+            <option value='birbonus'>Bir Bonuses</option>
+            <option value='bnpl'>BNPL</option>
+            <option value='card'>New card</option>
+          </select>
+        </div>
+      </div>
+      <div style='display:flex; gap:8px; margin-top:10px'>
+        <button class='btn' id='bCreate'>Создать PENDING</button>
+        <a class='btn' id='bOpen' target='_blank'>Открыть чек-аут</a>
+      </div>
+      <div class='small' style='margin-top:8px'>Новая PENDING отменит предыдущую для этой кассы (если не заблокирована).</div>
+    </section>
+    <section class='pane' id='p-reports'><div id='report'></div></section>
+    <section class='pane' id='p-insights'><div id='insights'></div></section>
+    <section class='pane' id='p-settings'><pre id='feesBox' style='background:#F9FAFB;border:1px solid #E5E7EB;border-radius:12px;padding:12px;overflow:auto'></pre></section>
+  </div>
+</div>
+</main>
+<script>
+// Tabs
+document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+  t.classList.add('active');
+  document.querySelectorAll('.pane').forEach(p=>p.classList.remove('active'));
+  document.getElementById('p-'+t.dataset.pane).classList.add('active');
+}));
+
+let items=[];
+function fmt(n){return (n||0).toLocaleString('ru-RU',{minimumFractionDigits:2,maximumFractionDigits:2})}
+function timefmt(s){const d=new Date(s);return d.toLocaleString()}
+
+async function load(){
+  const r=await fetch('/api/payments'); const d=await r.json(); items=d.items||[];
+  renderTable(); renderKPIs(); renderReports(); renderInsights();
+  const f=await fetch('/api/config/fees'); const fd=await f.json();
+  document.getElementById('feesBox').textContent=JSON.stringify(fd.fees,null,2);
+  refreshCheckoutLink();
+}
+
+function renderTable(){
+  const tb=document.getElementById('tbody');
+  tb.innerHTML = items.map(p=>{
+    const tag=p.status==='PAID'?'tag paid':(p.status==='PENDING'?'tag pending':(p.status==='REFUNDED'?'tag refunded':'tag'));
+    const acts=p.status==='PAID'?`<button class="btn" data-refund="${p.operationId}">Refund</button>`:(p.status==='PENDING'?`<button class="btn" data-cancel="${p.operationId}">Cancel</button>`:'—');
+    return `<div class="row">
+      <div>${timefmt(p.createdAt)}</div>
+      <div><code>${p.operationId}</code></div>
+      <div>${p.counterId}</div>
+      <div><strong>${fmt(p.amount)}</strong> ${p.currency}${p.feeAmount!=null?`<div class="small">Fee: ${fmt(p.feeAmount)} | Net: ${fmt(p.netAmount)}</div>`:""}</div>
+      <div>${p.method||'—'}</div>
+      <div><span class="${tag}">${p.status}</span></div>
+      <div>${acts}</div>
+    </div>`
+  }).join('');
+  tb.querySelectorAll('[data-cancel]').forEach(b=>b.onclick=async()=>{
+    const op=b.getAttribute('data-cancel');
+    const r=await fetch('/api/pending/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operationId:op})});
+    const d=await r.json(); if(!d.ok) alert(d.error||'Ошибка');
+  });
+  tb.querySelectorAll('[data-refund]').forEach(b=>b.onclick=async()=>{
+    const op=b.getAttribute('data-refund');
+    const r=await fetch('/api/refund',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operationId:op})});
+    const d=await r.json(); if(!d.ok) alert(d.error||'Ошибка');
+  });
+}
+
+function renderKPIs(){
+  const start=new Date(); start.setHours(0,0,0,0);
+  const today=items.filter(p=>new Date(p.createdAt)>=start);
+  const paid=today.filter(p=>p.status==='PAID'); const sum=paid.reduce((s,p)=>s+(p.amount||0),0);
+  const fee=paid.reduce((s,p)=>s+(p.feeAmount||0),0);
+  document.getElementById('kPaid').textContent=fmt(sum);
+  document.getElementById('kFee').textContent=fmt(fee);
+  document.getElementById('kPend').textContent=items.filter(p=>p.status==='PENDING').length;
+  document.getElementById('kRef').textContent=items.filter(p=>p.status==='REFUNDED').length;
+}
+
+function groupBy(arr,fn){return arr.reduce((m,x)=>{const k=fn(x);(m[k]=m[k]||[]).push(x);return m},{});}
+function renderReports(){
+  const paid=items.filter(p=>p.status==='PAID');
+  const by=groupBy(paid,p=>p.method||'—');
+  const rows=Object.keys(by).map(k=>{
+    const g=by[k].reduce((s,p)=>s+p.amount,0);
+    const f=by[k].reduce((s,p)=>s+(p.feeAmount||0),0);
+    const n=by[k].reduce((s,p)=>s+(p.netAmount||0),0);
+    return `<div class="row" style="grid-template-columns:1fr 160px 160px 160px"><div><strong>${k}</strong></div><div>Gross: ${fmt(g)}</div><div>Fees: ${fmt(f)}</div><div>Net: ${fmt(n)}</div></div>`
+  }).join('');
+  document.getElementById('report').innerHTML = rows || `<div class='muted'>Нет данных</div>`;
+}
+
+function renderInsights(){
+  const paid=items.filter(p=>p.status==='PAID'); if(paid.length===0){document.getElementById('insights').innerHTML=`<div class='muted'>Пока нет данных</div>`; return;}
+  const total=paid.reduce((s,p)=>s+p.amount,0); const by=groupBy(paid,p=>p.method||'card');
+  const cardShare=(by['card']||[]).reduce((s,p)=>s+p.amount,0)/Math.max(1,total);
+  const m10Share=(by['m10']||[]).reduce((s,p)=>s+p.amount,0)/Math.max(1,total);
+  const tips=[];
+  if(cardShare>0.25){ const saved=total*0.20*(0.022-0.012); tips.push(`Сместив 20% оборота с "card" на Birbank (on-us), экономия ≈ <strong>${(saved).toFixed(2)}</strong> ₼.`); }
+  if(m10Share<0.10){ tips.push(`Доля m10 низкая (~${Math.round(m10Share*100)}%). Поднимите m10 вверху списка — снизите комиссию.`); }
+  document.getElementById('insights').innerHTML = tips.map(t=>`<div>• ${t}</div>`).join('');
+}
+
+// Create payment
+const cm={m:document.getElementById('cmM'),c:document.getElementById('cmC'),a:document.getElementById('cmA'),method:document.getElementById('cmMethod')};
+function checkoutUrl(){return `/t/${encodeURIComponent(cm.m.value)}/${encodeURIComponent(cm.c.value)}`}
+function refreshCheckoutLink(){document.getElementById('bOpen').href=checkoutUrl()}
+document.getElementById('bCreate').onclick=async()=>{
+  const payload={merchantId:cm.m.value,counterId:cm.c.value,amount:Number(cm.a.value||0),method:cm.method.value};
+  const r=await fetch('/api/pending/create',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  const d=await r.json(); if(!d.ok) alert(d.error||'Ошибка');
+};
+['input','change'].forEach(ev=>[cm.m,cm.c,cm.a,cm.method].forEach(el=>el.addEventListener(ev,refreshCheckoutLink)));
+refreshCheckoutLink();
+
+const es=new EventSource('/events'); es.addEventListener('payment_created',()=>load()); es.addEventListener('payment_updated',()=>load());
+load();
+</script>
+</body></html>
